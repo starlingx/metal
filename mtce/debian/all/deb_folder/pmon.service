@@ -22,7 +22,7 @@ Restart=always
 RestartSec=2
 
 # cgroup engineering
-CPUShares=150
+CPUWeight=15
 CPUQuota=15%
 CPUQuotaPeriodSec=10ms
 
