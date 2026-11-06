@@ -287,19 +287,16 @@ function install_mtce {
     # Resource Agent Stuff
     sudo install -m 755 -d ${OCF_ROOT}/resource.d/platform
     sudo install -m 755 -p -D scripts/mtcAgent ${OCF_ROOT}/resource.d/platform/mtcAgent
-    sudo install -m 755 -p -D hwmon/scripts/ocf/hwmon ${OCF_ROOT}/resource.d/platform/hwmon
 
     # TODO: fix this issue in multi-os task
     # The default shell of ubuntu is dash, causes loop syntax error
     if is_ubuntu; then
         sudo sed -i "s|#!/bin/sh|#!/bin/bash|g" ${OCF_ROOT}/resource.d/platform/mtcAgent
-        sudo sed -i "s|#!/bin/sh|#!/bin/bash|g" ${OCF_ROOT}/resource.d/platform/hwmon
     fi
 
     # TODO: figure out why OCF_ROOT is not set when running stack.sh
     # workaround to hardcode OCF_ROOT
     # sed -i "s|\${OCF_ROOT}|\${OCF_ROOT}|g" ${OCF_ROOT}/resource.d/platform/mtcAgent
-    # sed -i "s|\${OCF_ROOT}|\${OCF_ROOT}|g" ${OCF_ROOT}/resource.d/platform/hwmon
 
     # config files
     sudo install -m 755 -d ${sysconf_dir}/mtc
@@ -348,7 +345,7 @@ function install_mtce {
 
     # systemd service files
     sudo install -m 644 -p -D fsmon/scripts/fsmon.service ${unit_dir}/devstack@fsmon.service
-    sudo install -m 644 -p -D hwmon/scripts/hwmon.service ${unit_dir}/devstack@hwmon.service
+    sudo install -m 644 -p -D ../debian/all/deb_folder/hwmon.service ${unit_dir}/devstack@hwmon.service
     sudo install -m 644 -p -D pmon/scripts/pmon.service ${unit_dir}/devstack@pmon.service
     sudo install -m 644 -p -D hostw/scripts/hostw.service ${unit_dir}/devstack@hostw.service
     sudo install -m 644 -p -D scripts/mtcClient.service ${unit_dir}/devstack@mtcClient.service
@@ -494,9 +491,7 @@ function start_hwmon {
     # init hwmon
     iniset -sudo /etc/systemd/system/devstack@hwmon.service "Service" "Type" "forking"
     iniset -sudo /etc/systemd/system/devstack@hwmon.service "Service" "PIDFile" "/var/run/hwmond.pid"
-    iniset -sudo /etc/systemd/system/devstack@hwmon.service "Service" "Environment" "OCF_ROOT=${OCF_ROOT}"
-
-    run_process hwmon "${OCF_ROOT}/resource.d/platform/hwmon start" root root
+    run_process hwmon "${SYSCONFDIR}/rc.d/init.d/hwmon start" root root
 }
 
 function start_mtce_control {
@@ -718,7 +713,6 @@ function cleanup_metal {
     local local_etc_logrotated=${sysconf_dir}/logrotate.d
 
     sudo rm -rf ${OCF_ROOT}/resource.d/platform/mtcAgent
-    sudo rm -rf ${OCF_ROOT}/resource.d/platform/hwmon
 
     sudo rm -rf ${sysconf_dir}/mtc.ini
     sudo rm -rf ${sysconf_dir}/mtc.conf

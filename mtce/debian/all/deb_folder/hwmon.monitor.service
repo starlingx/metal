@@ -1,0 +1,8 @@
+[Unit]
+Description=StarlingX Hardware Monitor health check
+
+[Service]
+Type=oneshot
+ExecStart=/etc/init.d/hwmon status
+
+Restart=no
