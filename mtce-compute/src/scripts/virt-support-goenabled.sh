@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Copyright (c) 2017 Wind River Systems, Inc.
+# Copyright (c) 2017, 2026 Wind River Systems, Inc.
 #
 # SPDX-License-Identifier: Apache-2.0
 #
@@ -28,24 +28,34 @@ host_type=$(/usr/bin/facter virtual 2>/dev/null)
 OPTS+="host_type:${host_type}, "
 cpu_has_vmx=$(grep -w -q vmx /proc/cpuinfo && echo "true" || echo "false")
 OPTS+="cpu_has_vmx:${cpu_has_vmx}, "
+cpu_has_svm=$(grep -w -q svm /proc/cpuinfo && echo "true" || echo "false")
+OPTS+="cpu_has_svm:${cpu_has_svm}, "
 dev_kvm_exists=$([[ -e /dev/kvm ]] && echo "true" || echo "false")
 OPTS+="dev_kvm_exists:${dev_kvm_exists}, "
 nested_virt=$(cat /sys/module/kvm_intel/parameters/nested 2>/dev/null || echo "false")
 OPTS+="nested_virt:${nested_virt}, "
-hardware_virt_supported=$(virt-host-validate qemu 2>/dev/null | grep -q -w -e FAIL && echo "false" || echo "true")
+REASONS=""
+if [ "${cpu_has_vmx}" == "false" ] && [ "${cpu_has_svm}" == "false" ]; then
+    REASONS+="Hardware virtualization (vmx/svm) not present in /proc/cpuinfo"$'\n'
+fi
+if [ "${dev_kvm_exists}" == "false" ]; then
+    REASONS+="Device /dev/kvm does not exist"$'\n'
+fi
+[ -z "${REASONS}" ] && hardware_virt_supported="true" || hardware_virt_supported="false"
 OPTS+="hardware_virt_supported:${hardware_virt_supported}"
-REASONS=$(virt-host-validate qemu 2>/dev/null | grep -w -e FAIL)
 openstack_label=$(grep -w -q openstack-compute-node /tmp/puppet/hieradata/host.yaml && echo "true" || echo "false")
 
 
 # Check that virtualization is supported on hardware. It is sufficient just to
-# check the output of virt-host-validate.  Additional facts are gathered for
-# information.
+# check that /dev/kvm exists and the CPU virtualization flag is present.
+# Additional facts are gathered for information.
 # Notes:
-# - virt-host-validate checks that /dev/kvm exists, and 'vmx' CPU flag present
+# - this mirrors the hardware checks virt-host-validate performs; the libvirt
+#   client tools are not installed on the host
 # - it is also possible to check whether VT-x is enabled in BIOS by reading
 #   Intel MSR register, but checking /dev/kvm is sufficient
-# - 'vmx' cpu flag indicates whether virtualization can be supported
+# - 'vmx' (Intel) or 'svm' (AMD) cpu flag indicates whether virtualization
+#   can be supported
 # - on emulated systems such as VirtualBox or QEMU, vmx is not required
 # - if vmx is enabled on QEMU, it can also support nested virtualization
 
