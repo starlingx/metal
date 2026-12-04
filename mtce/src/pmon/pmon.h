@@ -462,6 +462,9 @@ typedef struct
     unsigned int  pidwait_cnt  ; /**< throttle pidwait logs indicating that
                                       spawned child has not exited yet
                                       preventing respawn of new process      */
+    volatile
+    sig_atomic_t death_pending ; /**< set by _process_death_hdlr ;
+                                      failure handled in the MANAGE stage    */
 
     bool          sigchld_rxed ; /**< Child respawn exit received            */
     unsigned int  stage_cnt    ; /**< general stage specific count           */

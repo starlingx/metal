@@ -423,6 +423,20 @@ int pmon_passive_handler ( process_config_type * ptr )
         /* Manage Restart Counts */
         case PMON_STAGE__MANAGE:
         {
+            /* Process death reported by the kernel (NODOAP signal).
+             * _process_death_hdlr runs in signal context so it only
+             * flags the process failed.
+             * Do the failure handling here at base level. */
+            if ( ptr->death_pending )
+            {
+                ptr->death_pending = 0 ;
+                manage_process_failure ( ptr );
+
+                /* failure ignored during system shutdown */
+                if ( ptr->ignore == true )
+                    break ;
+            }
+
             if ( ptr->restart == true )
             {
                 pmon_ctrl_type * ctrl_ptr = get_ctrl_ptr() ;

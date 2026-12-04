@@ -1114,6 +1114,10 @@ int register_process ( process_config_type * ptr )
             info.pid    = pid ;
             info.sig    = PMON_RT_SIGNAL ;
             info.events = PMON_EVENT_FLAGS;
+
+            /* clear any stale death notification before (re)registering ;
+             * must be before prctl so a death right after registration is kept */
+            ptr->death_pending = 0 ;
             if ( prctl (PR_DO_NOTIFY_TASK_STATE, &info ) )
             {
                 elog ("%s failed to register pid:%d (%d:%s)\n", ptr->process, pid, errno, strerror(errno));
@@ -1641,21 +1645,25 @@ int manage_alarm ( process_config_type * ptr, int action )
  *               2. after a process is re-spawned and deemed stable and recovered
  *
  * The kernel passes the pid of the dead process in through info_ptr->si_pid.
- * This handler searches the process list for that pid. If found then it triggers
- * that process to be recovered by the fsm. if that process for some crazy reason
- * is already in the failed state then this handler deferrs to allowing the fsm
- * to complete.
+ * This handler searches the process list for that pid. If found, it marks the
+ * process failed and sets death_pending. The failure itself is handled at base
+ * level by the MANAGE stage of pmon_passive_handler, which calls
+ * manage_process_failure. If that process is already in the failed state then
+ * this handler defers to allowing the fsm to complete.
  *
- * If the pid is not found in the process control structure then the pidfiles
- * are searched. if the process is not fould in that secondary search then the
- * handler forces the get_events audit to run as a catch all.
+ * If the pid is not found in the process control structure, or the siginfo
+ * pointer is NULL, the handler forces the get_events audit to run. The audit
+ * reads the pidfiles and fails any monitored process that is not running.
  *
  * Note: The _get_events audit already runs periodically but at a much slower rate.
  *
- * Update: emacdona: commented out debug logs as we should not be logging
- *                   in a signal handler
+ * This handler runs in signal context and must only do async-signal-safe work:
+ * no logging, no malloc/new, no stdio, no popen/fork, no stage change calls
+ * (they log). manage_process_failure does all of these, so calling it here
+ * can deadlock pmond if the signal interrupts the main thread while it holds a
+ * libc lock (malloc arena in fork(), syslog_lock in syslog()).
  *
- */
+ *********************************************************************************/
 void _process_death_hdlr ( int sig_num, siginfo_t * info_ptr, void * context_ptr )
 {
     UNUSED(context_ptr);
@@ -1663,65 +1671,26 @@ void _process_death_hdlr ( int sig_num, siginfo_t * info_ptr, void * context_ptr
 
     if ( info_ptr )
     {
-        process_config_type * ptr = &process_config[0] ;
-        bool found = false ;
-        dlog ("Sig:%d  Pid:%d  Code:%d  Exit:%d\n",
-                info_ptr->si_signo,
-                info_ptr->si_pid,
-                info_ptr->si_code,
-                info_ptr->si_status );
-
         for ( int i = 0 ; i < _pmon_ctrl_ptr->processes ; i++ )
         {
-            ptr = &process_config[i] ;
+            process_config_type * ptr = &process_config[i] ;
 
             if ( ptr->pid == info_ptr->si_pid )
             {
-                found = true ;
-
+                /* One notification from the kernel is all we need */
                 if ( ptr->failed != true )
                 {
                     ptr->failed = true ;
-                    manage_process_failure ( ptr );
+                    ptr->death_pending = 1 ;
                 }
-                break ;
+                return ;
             }
         }
-        if ( !found )
-        {
-            for ( int i = 0 ; i < _pmon_ctrl_ptr->processes ; i++ )
-            {
-                int pid ;
-                ptr = &process_config[i] ;
+    }
 
-                if ((pid = get_process_pid ( ptr )))
-                {
-                    if ( pid == info_ptr->si_pid )
-                    {
-                        found = true ;
-                        if ( ptr->failed != true )
-                        {
-                            /* One notification from the kernel is all we need */
-                            manage_process_failure ( ptr );
-                        }
-                        break ;
-                    }
-                }
-            }
-        }
-        if ( !found )
-        {
-            /* Failed to find process for pid */
-            /* Forcing _get_events audit */
-            _pmon_ctrl_ptr->run_audit = true ;
-        }
-    }
-    else
-    {
-        /* Handler called with NULL siginfo pointer */
-        /* Forcing _get_events audit */
-        _pmon_ctrl_ptr->run_audit = true ;
-    }
+    /* Pid not found or handler called with NULL siginfo pointer.
+     * Forcing _get_events audit */
+    _pmon_ctrl_ptr->run_audit = true ;
 }
 
 /***************************************************************************
@@ -1848,7 +1817,6 @@ void pmon_service ( pmon_ctrl_type * ctrl_ptr )
     struct timeval waitd;
     fd_set readfds;
     int  select_fail_count = 0 ;
-    int  flush_thld        = 0 ;
     int  rc                = PASS ;
     int  shutdown_log_throttle = 0;
 
@@ -2192,18 +2160,6 @@ void pmon_service ( pmon_ctrl_type * ctrl_ptr )
                 alog ( "Process Mask: %s\n", &proc_mask[0] );
             }
         }
-
-        /* Support the log flush config option */
-        if ( cfg_ptr->flush )
-        {
-            if ( ++flush_thld > cfg_ptr->flush )
-            {
-                flush_thld = 0 ;
-                fflush (stdout);
-                fflush (stderr);
-            }
-        }
-
     }
 }
 
