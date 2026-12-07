@@ -6,6 +6,7 @@ etc/default/crash-dump-manager
 etc/init.d/fsmon
 etc/init.d/goenabled
 etc/init.d/hbsClient
+etc/init.d/mtcAgent
 etc/init.d/mtcClient
 etc/init.d/mtcalarm
 etc/init.d/mtclog

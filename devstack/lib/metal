@@ -332,6 +332,7 @@ function install_mtce {
     # init script files
     sudo install -m 755 -p -D scripts/mtcClient ${sysconf_dir}/init.d/mtcClient
     sudo install -m 755 -p -D scripts/hbsClient ${sysconf_dir}/init.d/hbsClient
+    sudo install -m 755 -p -D scripts/lsb/mtcAgent ${sysconf_dir}/init.d/mtcAgent
     sudo install -m 755 -p -D hwmon/scripts/lsb/hwmon ${sysconf_dir}/init.d/hwmon
     sudo install -m 755 -p -D fsmon/scripts/fsmon ${sysconf_dir}/init.d/fsmon
     sudo install -m 755 -p -D scripts/mtclog ${sysconf_dir}/init.d/mtclog
@@ -475,12 +476,7 @@ function start_mtcAgent {
     # init mtcAgent
     iniset -sudo /etc/systemd/system/devstack@mtcAgent.service "Service" "Type" "forking"
     iniset -sudo /etc/systemd/system/devstack@mtcAgent.service "Service" "PIDFile" "/var/run/mtcAgent.pid"
-    iniset -sudo /etc/systemd/system/devstack@mtcAgent.service "Service" "Environment" "OCF_ROOT=${OCF_ROOT}"
-
-    sudo sed -i "s|OCF_RESKEY_state_default=\"standby\"|OCF_RESKEY_state_default=\"active\"|g" \
-        ${OCF_ROOT}/resource.d/platform/mtcAgent
-
-    run_process mtcAgent "${OCF_ROOT}/resource.d/platform/mtcAgent start" root root
+    run_process mtcAgent "${SYSCONFDIR}/rc.d/init.d/mtcAgent start" root root
 }
 
 function start_hbsAgent {

@@ -1,0 +1,13 @@
+[Unit]
+Description=StarlingX Maintenance Agent
+After=network.target syslog.service
+
+[Service]
+Type=forking
+ExecStart=/etc/init.d/mtcAgent start
+ExecStop=/etc/init.d/mtcAgent stop
+ExecReload=/etc/init.d/mtcAgent reload
+PIDFile=/var/run/mtcAgent.pid
+SuccessExitStatus=SIGKILL
+
+Restart=no
