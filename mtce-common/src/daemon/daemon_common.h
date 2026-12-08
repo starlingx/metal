@@ -1,7 +1,7 @@
 #ifndef __DAEMON_COMMON_H__
 #define __DAEMON_COMMON_H__
 /*
- * Copyright (c) 2013, 2016, 2025 Wind River Systems, Inc.
+ * Copyright (c) 2013, 2016, 2025-2026 Wind River Systems, Inc.
 *
 * SPDX-License-Identifier: Apache-2.0
 *
@@ -42,6 +42,10 @@ typedef enum
     SYSTEM_TYPE__AIO__DUPLEX        =1,
     SYSTEM_TYPE__AIO__DUPLEX_DIRECT =2,
     SYSTEM_TYPE__AIO__SIMPLEX       =3,
+    /* Behaves as AIO duplex: the Service Manager pair of a duplex system
+     * plus more controllers. Code that tests for duplex alone must also
+     * accept this type. */
+    SYSTEM_TYPE__AIO__MULTIPLEX     =4,
 } system_type_enum ;
 
 

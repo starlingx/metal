@@ -2356,6 +2356,14 @@ int nodeLinkClass::mod_host ( node_inv_type & inv )
                               inv.action.c_str());
                     rc = FAIL_NODETYPE ;
                 }
+                else if ( is_sm_pair_controller ( node_ptr ) != true )
+                {
+                    elog ("%s Rejecting '%s' - Swact only supported for %s and %s\n",
+                              node_ptr->hostname.c_str(),
+                              inv.action.c_str(),
+                              CONTROLLER_0, CONTROLLER_1);
+                    rc = FAIL_NODETYPE ;
+                }
                 else if ( nodeLinkClass::inactive_controller_insv() != true )
                 {
                     elog ("%s Rejecting '%s' - No In-Service Mate\n",
@@ -3140,7 +3148,10 @@ int nodeLinkClass::add_host ( node_inv_type & inv )
 
         if ( is_controller(node_ptr) == true )
         {
-            if ( node_ptr->hostname != this->my_hostname )
+            /* Only the Service Manager pair has a mate to track. The
+             * subfunction state below is updated for every controller. */
+            if (( is_sm_pair_controller(node_ptr) == true ) &&
+                ( node_ptr->hostname != this->my_hostname ))
             {
                set_inactive_controller ( node_ptr->hostname ) ;
             }
@@ -3161,11 +3172,17 @@ int nodeLinkClass::add_host ( node_inv_type & inv )
             print_inv ( inv );
 
         unsigned int  nodetype_temp = get_host_function_mask ( inv.type );
-        if ( (nodetype_temp & CONTROLLER_TYPE) == CONTROLLER_TYPE )
+
+        /* Only the Service Manager pair is tracked as active/inactive.
+         * A multiplex system provisions controllers beyond that pair; they
+         * are maintained like any other host - heartbeated, enabled and
+         * disabled - but they have no SM mate and never swact. */
+        if ((( nodetype_temp & CONTROLLER_TYPE) == CONTROLLER_TYPE ) &&
+            ( is_sm_pair_controller ( inv.name ) == true ))
         {
            if ( inactive_controller_hostname.empty () == false )
            {
-               wlog ("Cannot provision more than 2 controllers\n");
+               wlog ("Cannot provision more than 2 Service Manager controllers\n");
                wlog ("%s is already provisioned as inactive\n",
                          inactive_controller_hostname.c_str());
                return (FAIL);
@@ -3179,13 +3196,13 @@ int nodeLinkClass::add_host ( node_inv_type & inv )
         /* Prevent allowing add of a reserved hostname
          * with and incorrect node type. Reserved names are
          *
-         * controller-0 and controller-1 must be a controller type
+         * controller-<unit>             must be a controller type
          * storage-0                     must be a storage    type
          *
          * */
 
-        if ((( !inv.name.compare ("controller-0")) && (( nodetype_temp & CONTROLLER_TYPE) != CONTROLLER_TYPE )) ||
-            (( !inv.name.compare ("controller-1")) && (( nodetype_temp & CONTROLLER_TYPE ) != CONTROLLER_TYPE)) ||
+        if (( is_reserved_controller_name ( inv.name ) &&
+              (( nodetype_temp & CONTROLLER_TYPE) != CONTROLLER_TYPE )) ||
             (( !inv.name.compare ("storage-0"   )) && (( nodetype_temp & STORAGE_TYPE) != STORAGE_TYPE)))
         {
             wlog ("Cannot provision '%s' as a '%s' host\n", inv.name.c_str(), inv.type.c_str());
@@ -7279,6 +7296,58 @@ bool nodeLinkClass::is_controller ( string & hostname )
         return is_controller(node_ptr);
     }
     return false ;
+}
+
+/** Check if a hostname is a reserved controller name
+ *
+ *  'controller-<unit>'. Simplex and duplex accept units 0 and 1;
+ *  multiplex accepts more. Maintenance does not own that limit - sysinv
+ *  rejects an out of range unit before it reaches here - so match the
+ *  shape of the name rather than a count.
+ */
+bool is_reserved_controller_name ( string & hostname )
+{
+    string prefix = CONTROLLER ;
+
+    prefix.append("-");
+    if ( hostname.compare ( 0, prefix.length(), prefix ) != 0 )
+    {
+        return (false);
+    }
+
+    string unit = hostname.substr ( prefix.length() );
+    if ( unit.empty() )
+    {
+        return (false);
+    }
+    for ( string::iterator it = unit.begin() ; it != unit.end() ; it++ )
+    {
+        if (( *it < '0' ) || ( *it > '9' ))
+        {
+            return (false);
+        }
+    }
+    return (true);
+}
+
+/** Check if a host is one of the two Service Manager controllers */
+bool nodeLinkClass::is_sm_pair_controller ( string & hostname )
+{
+    if (( hostname.compare(CONTROLLER_0) == 0 ) ||
+        ( hostname.compare(CONTROLLER_1) == 0 ))
+    {
+        return (true);
+    }
+    return (false);
+}
+
+bool nodeLinkClass::is_sm_pair_controller ( struct nodeLinkClass::node * node_ptr )
+{
+    if (( node_ptr != NULL ) && ( is_controller(node_ptr) == true ))
+    {
+        return (is_sm_pair_controller(node_ptr->hostname));
+    }
+    return (false);
 }
 
 /** Check if a node is a worker */

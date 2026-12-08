@@ -1585,6 +1585,18 @@ public:
     /** Check if a node is a controller by hostname */
     bool is_controller ( string & hostname );
 
+    /** Check if a host is one of the two Service Manager controllers,
+     *  namely controller-0 or controller-1.
+     *
+     *  Duplex and multiplex systems have this pair; a simplex system has
+     *  only controller-0. Multiplex adds controllers
+     *  alongside it; those serve the Kubernetes control plane but run no
+     *  Service Manager, so they take no part in swact and SM knows
+     *  nothing about them.
+     */
+    bool is_sm_pair_controller ( string & hostname );
+    bool is_sm_pair_controller ( struct nodeLinkClass::node * node_ptr );
+
     /** Check if a node is a worker by hostname */
     bool is_worker             ( string & hostname );
     bool is_worker_subfunction ( string & hostname );
@@ -1600,7 +1612,7 @@ public:
 
     /***********************************************************/
 
-    /** Number of provisioned controllers */
+    /** Number of provisioned Service Manager pair controllers */
     int controllers = 0 ;
 
     /** Number of provisioned hosts (nodes) */
