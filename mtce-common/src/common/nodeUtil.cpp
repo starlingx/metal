@@ -2408,7 +2408,6 @@ int execute_pipe_cmd(const char *command, char *result, unsigned int result_size
 
     /* Local variables. */
     char fsLine[BUFFER_SIZE];
-    char *pos;
     string data;
     FILE *pFile;
     int rc = 0;
@@ -2421,9 +2420,22 @@ int execute_pipe_cmd(const char *command, char *result, unsigned int result_size
         elog("Error executing command: %s", command);
         return (FAIL);
     } else {
-        while ((memset(fsLine, 0, sizeof(fsLine))) &&
-               (fgets((char *) &fsLine, sizeof(fsLine), pFile) != NULL)) {
+        for (;;) {
+            memset(fsLine, 0, sizeof(fsLine));
+            char *got = fgets((char *) &fsLine, sizeof(fsLine), pFile);
+            /* Keep what was read, even if the read was interrupted
+             * part way through a line. */
             data.append(fsLine);
+            if (got != NULL)
+                continue;
+            if (ferror(pFile) && (errno == EINTR)) {
+                /* A signal interrupted the read ; keep reading. Ending
+                 * here would close the pipe while the command is still
+                 * writing and lose the rest of its output. */
+                clearerr(pFile);
+                continue;
+            }
+            break;
         }
         int ret = pclose(pFile);
         rc = WEXITSTATUS(ret);
@@ -2432,9 +2444,10 @@ int execute_pipe_cmd(const char *command, char *result, unsigned int result_size
     /* Extract result. */
     strncpy(result, data.c_str(), result_size);
     if (data.length() < result_size - 1) {
-        /* Eliminate trailing newline. */
-        if ((pos=strchr(result, '\n')) != NULL)
-            *pos = '\0';
+        /* Eliminate trailing newlines ; keep any embedded ones. */
+        size_t len = data.length();
+        while (len && (result[len-1] == '\n' || result[len-1] == '\r'))
+            result[--len] = '\0';
     }
     else {
         *(result + result_size -1) = '\0'; // in this case, strncpy does not terminate string
