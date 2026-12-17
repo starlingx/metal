@@ -8,9 +8,6 @@ ExecStart=/etc/init.d/hwmon start
 ExecStop=/etc/init.d/hwmon stop
 ExecReload=/etc/init.d/hwmon reload
 PIDFile=/var/run/hwmond.pid
+SuccessExitStatus=SIGKILL
 
 Restart=no
-
-[Install]
-WantedBy=multi-user.target
-

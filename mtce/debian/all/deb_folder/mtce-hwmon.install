@@ -2,4 +2,3 @@ etc/init.d/hwmon
 etc/logrotate.d/hwmon.logrotate
 etc/mtc/hwmond.conf
 usr/local/bin/hwmond
-usr/lib/ocf/resource.d/platform/hwmon
