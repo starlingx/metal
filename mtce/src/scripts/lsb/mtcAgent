@@ -1,0 +1,451 @@
+#!/bin/sh
+#
+# Copyright (c) 2013-2017, 2026 Wind River Systems, Inc.
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+### BEGIN INIT INFO
+# Provides:          mtcAgent
+# Required-Start: $null
+# Required-Stop: $null
+# Default-Start: $null
+# Default-Stop: $null
+# Short-Description: Controller Maintenance Agent
+# Description:       Starts, stops and checks the in-service health of the
+#                    Controller Maintenance Agent daemon. Service Manager
+#                    decides when and with what command it is run.
+### END INIT INFO
+
+# Per-daemon settings. The rest of the script does not depend on the daemon.
+NAME=mtcAgent
+CONFIG=/etc/mtc.ini
+REQUIRED_BINS="/usr/local/bin/hbsAgent /usr/local/bin/mtcClient /usr/local/bin/hbsClient pidof"
+
+DAEMON=/usr/local/bin/${NAME}
+PIDFILE=/var/run/${NAME}.pid
+STATUSFILE=/var/run/${NAME}.info
+SCRIPTNAME=${0##*/}
+
+PATH=/sbin:/usr/sbin:/bin:/usr/bin:/usr/local/bin
+export PATH
+
+# LSB init script exit codes, from the LSB init script actions spec.
+# Not every code is used by this script.
+# Exit codes of the status action
+# shellcheck disable=SC2034
+readonly \
+    LSB_STATUS_RUNNING=0 \
+    LSB_STATUS_DEAD_PIDFILE=1 \
+    LSB_STATUS_DEAD_LOCKFILE=2 \
+    LSB_STATUS_NOT_RUNNING=3 \
+    LSB_STATUS_UNKNOWN=4
+# Exit codes of every other action
+# shellcheck disable=SC2034
+readonly \
+    LSB_SUCCESS=0 \
+    LSB_ERR_GENERIC=1 \
+    LSB_ERR_ARGS=2 \
+    LSB_ERR_UNIMPLEMENTED=3 \
+    LSB_ERR_PRIVILEGE=4 \
+    LSB_ERR_NOT_INSTALLED=5 \
+    LSB_ERR_NOT_CONFIGURED=6 \
+    LSB_ERR_NOT_RUNNING=7
+
+# shellcheck source=/dev/null
+. /lib/lsb/init-functions
+
+# 'pkill -HUP mtcAgent' (puppet config reload) also matches this script.
+# Catch it so the script keeps running; the daemon still gets SIGHUP.
+trap : HUP
+
+###############################################################################
+# syslog()
+#
+# Description:
+#   Sends a message to syslog under the daemon facility, tagged with the
+#   script name.
+#
+# Arguments:
+#   $1 - syslog priority: info, notice, warning or err
+#   $2... - the message
+#
+# Returns:
+#   The exit status of logger.
+###############################################################################
+syslog() {
+    priority=$1
+    shift
+    logger -p "daemon.${priority}" -t "${SCRIPTNAME}" -- "${*}"
+}
+
+###############################################################################
+# running_pid()
+#
+# Description:
+#   Reads the process ID from the pid file and checks that the process is
+#   running.
+#
+# Arguments:
+#   None (uses the global ${PIDFILE})
+#
+# Returns:
+#   0 - prints the pid to stdout
+#   1 - the pid file is missing, empty or not a number, or no process with
+#       that pid exists
+#
+# Example:
+#   if pid=$(running_pid); then
+#       echo "running with pid ${pid}"
+#   fi
+###############################################################################
+running_pid() {
+    pid=$(cat "${PIDFILE}" 2>/dev/null)
+
+    # Reject an empty or non-numeric pid
+    case ${pid} in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+
+    # Signal 0 tests that the process exists without affecting it
+    kill -0 "${pid}" 2>/dev/null || return 1
+    echo "${pid}"
+}
+
+###############################################################################
+# log_procfs()
+#
+# Description:
+#   Logs the scheduler state and kernel stack of a process from /proc, to
+#   show where a hung or unresponsive daemon is blocked.
+#
+# Arguments:
+#   $1 - the pid to inspect
+#
+# Returns:
+#   0 - always; a file that is missing or unreadable is skipped
+#
+# Files read:
+#   /proc/<pid>/sched - scheduler statistics
+#   /proc/<pid>/stack - kernel stack trace
+#
+# Logging:
+#   Each line is sent to syslog at info, prefixed "sched:" or "stack:".
+###############################################################################
+log_procfs() {
+    for f in sched stack; do
+        # Skip a file that does not exist or cannot be read
+        [ -r "/proc/$1/${f}" ] || continue
+        while IFS= read -r line; do
+            syslog info "${f}: ${line}"
+        done < "/proc/$1/${f}"
+    done
+}
+
+###############################################################################
+# health_check()
+#
+# Description:
+#   Checks that a running daemon is responsive. The daemon rewrites its
+#   status file when it receives SIGUSR1. The check removes the file, sends
+#   SIGUSR1 and waits up to 10 seconds for the file to come back, sending
+#   SIGUSR1 again after 5 seconds and logging the process state after 5 and
+#   8 seconds.
+#
+# Arguments:
+#   $1 - the pid of the daemon
+#
+# Returns:
+#   0 - the daemon answered
+#   1 - the daemon could not be signalled or did not answer within
+#       10 seconds; its /proc state is logged
+###############################################################################
+health_check() {
+    pid=$1
+    test_name="${NAME} In-Service Active Monitor Test"
+    rm -f "${STATUSFILE}"
+    kill -USR1 "${pid}" 2>/dev/null || return 1
+    i=0
+    while [ "${i}" -lt 10 ]; do
+        sleep 1
+        if [ -f "${STATUSFILE}" ]; then
+            syslog info "${test_name} Passed (${i})"
+            return 0
+        fi
+        if [ "${i}" -eq 5 ]; then
+            kill -USR1 "${pid}" 2>/dev/null
+            syslog notice "${test_name} is slow to respond"
+            syslog notice "$(cat "/proc/${pid}/stat" 2>/dev/null)"
+        elif [ "${i}" -eq 8 ]; then
+            syslog warning "${test_name} is very slow to respond"
+            syslog warning "$(cat "/proc/${pid}/stat" 2>/dev/null)"
+        fi
+        i=$((i + 1))
+    done
+    log_procfs "${pid}"
+    syslog err "${test_name} Failed"
+    return 1
+}
+
+###############################################################################
+# validate()
+#
+# Description:
+#   Checks that the daemon, the programs it needs and its config file are
+#   installed.
+#
+# Arguments:
+#   None
+#
+# Returns:
+#   LSB_SUCCESS            - everything is present
+#   LSB_ERR_NOT_INSTALLED  - the daemon or a required program is missing
+#   LSB_ERR_NOT_CONFIGURED - the config file is missing
+###############################################################################
+validate() {
+    if [ ! -x "${DAEMON}" ]; then
+        syslog err "${DAEMON} is not installed"
+        return "${LSB_ERR_NOT_INSTALLED}"
+    fi
+    for bin in ${REQUIRED_BINS}; do
+        if ! command -v "${bin}" >/dev/null 2>&1; then
+            syslog err "required program ${bin} is not installed"
+            return "${LSB_ERR_NOT_INSTALLED}"
+        fi
+    done
+    if [ ! -f "${CONFIG}" ]; then
+        syslog err "${NAME} config file ${CONFIG} is missing"
+        return "${LSB_ERR_NOT_CONFIGURED}"
+    fi
+    return "${LSB_SUCCESS}"
+}
+
+###############################################################################
+# do_start()
+#
+# Description:
+#   Starts the daemon. If it is already running and passes the health
+#   check, nothing is done. If it is running but fails the health check, it
+#   is stopped and started again. After starting, waits up to 3 seconds for
+#   the pid file and requires the status file that the daemon writes when
+#   it starts, its startup health test.
+#
+# Arguments:
+#   None
+#
+# Returns:
+#   LSB_SUCCESS     - the daemon is running and healthy
+#   LSB_ERR_GENERIC - the daemon failed to start, is not running after
+#                     start, failed its startup health test, or a hung
+#                     instance could not be stopped
+#   LSB_ERR_NOT_INSTALLED, LSB_ERR_NOT_CONFIGURED - from validate()
+###############################################################################
+do_start() {
+    validate || return $?
+
+    pid=$(running_pid)
+    if [ -n "${pid}" ]; then
+        if health_check "${pid}"; then
+            syslog info "start called while ${NAME} is already running (pid ${pid})"
+            return "${LSB_SUCCESS}"
+        fi
+        do_stop
+        if [ -n "$(running_pid)" ]; then
+            syslog err "cannot stop the existing instance of ${NAME}"
+            return "${LSB_ERR_GENERIC}"
+        fi
+    fi
+
+    rm -f "${STATUSFILE}"
+    # Start the daemon in active mode (-a)
+    if ! "${DAEMON}" -a; then
+        syslog err "${DAEMON} failed to start"
+        return "${LSB_ERR_GENERIC}"
+    fi
+
+    i=0
+    while [ ! -f "${PIDFILE}" ] && [ "${i}" -lt 3 ]; do
+        sleep 1
+        i=$((i + 1))
+    done
+
+    pid=$(running_pid)
+    if [ -z "${pid}" ]; then
+        syslog err "${NAME} is not running after start"
+        return "${LSB_ERR_GENERIC}"
+    fi
+    # Starting ${DAEMON} runs its startup health test (daemon_health_test),
+    # which writes ${STATUSFILE} without the need for a SIGUSR1 signal.
+    if [ ! -f "${STATUSFILE}" ]; then
+        syslog err "${NAME} startup health test failed, ${STATUSFILE} is missing"
+        return "${LSB_ERR_GENERIC}"
+    fi
+    syslog info "started ${NAME} (pid ${pid})"
+    return "${LSB_SUCCESS}"
+}
+
+###############################################################################
+# do_stop()
+#
+# Description:
+#   Stops the daemon. Sends SIGINT up to 3 times, a second apart, then
+#   SIGKILL to any mtcAgent process still running, and removes the pid file.
+#
+# Arguments:
+#   None
+#
+# Returns:
+#   LSB_SUCCESS     - no mtcAgent process is running, including when it was
+#                     already stopped
+#   LSB_ERR_GENERIC - an mtcAgent process survived SIGKILL
+###############################################################################
+do_stop() {
+    if [ -z "$(pidof "${NAME}")" ]; then
+        rm -f "${PIDFILE}"
+        syslog info "stop called while ${NAME} is already stopped"
+        return "${LSB_SUCCESS}"
+    fi
+
+    i=0
+    while [ "${i}" -lt 3 ]; do
+        pid=$(running_pid) || break
+        kill -INT "${pid}" 2>/dev/null
+        sleep 1
+        i=$((i + 1))
+    done
+
+    pids=$(pidof "${NAME}")
+    if [ -n "${pids}" ]; then
+        syslog warning "${NAME} did not stop on SIGINT, sending SIGKILL to ${pids}"
+        # shellcheck disable=SC2086
+        kill -9 ${pids} 2>/dev/null
+        sleep 1
+    fi
+    rm -f "${PIDFILE}"
+
+    if [ -n "$(pidof "${NAME}")" ]; then
+        syslog err "failed to stop ${NAME}"
+        return "${LSB_ERR_GENERIC}"
+    fi
+    syslog info "stopped ${NAME}"
+    return "${LSB_SUCCESS}"
+}
+
+###############################################################################
+# do_status()
+#
+# Description:
+#   Reports whether the daemon is running and, if it is, whether it passes
+#   the health check.
+#
+# Arguments:
+#   None
+#
+# Returns:
+#   LSB_STATUS_RUNNING      - running and healthy
+#   LSB_STATUS_DEAD_PIDFILE - not running, but the pid file exists
+#   LSB_STATUS_NOT_RUNNING  - not running
+#   LSB_STATUS_UNKNOWN      - the process is alive but failed the health
+#                             check
+###############################################################################
+do_status() {
+    pid=$(running_pid)
+    if [ -z "${pid}" ]; then
+        [ -f "${PIDFILE}" ] && return "${LSB_STATUS_DEAD_PIDFILE}"
+        return "${LSB_STATUS_NOT_RUNNING}"
+    fi
+    health_check "${pid}" || return "${LSB_STATUS_UNKNOWN}"
+    return "${LSB_STATUS_RUNNING}"
+}
+
+###############################################################################
+# do_restart()
+#
+# Description:
+#   Stops the daemon and, if the stop succeeded, starts it again.
+#
+# Arguments:
+#   None
+#
+# Returns:
+#   The exit status of do_stop() if it failed, otherwise that of do_start().
+###############################################################################
+do_restart() {
+    do_stop && do_start
+}
+
+if [ ! -e "${DAEMON}" ]; then
+    syslog err "${DAEMON} is missing"
+    exit "${LSB_ERR_NOT_INSTALLED}"
+fi
+
+# Log every action except status, which SM runs on each audit
+if [ "$1" != status ]; then
+    syslog info "${NAME} ${1} action"
+fi
+
+case "$1" in
+    start)
+        log_daemon_msg "Starting" "${NAME}"
+        do_start
+        rc=$?
+        log_end_msg "${rc}"
+        exit "${rc}"
+        ;;
+    stop)
+        log_daemon_msg "Stopping" "${NAME}"
+        do_stop
+        rc=$?
+        log_end_msg "${rc}"
+        exit "${rc}"
+        ;;
+    restart)
+        log_daemon_msg "Restarting" "${NAME}"
+        do_restart
+        rc=$?
+        log_end_msg "${rc}"
+        exit "${rc}"
+        ;;
+    try-restart)
+        if [ -z "$(running_pid)" ]; then
+            log_success_msg "${NAME} is not running, not restarted"
+            exit "${LSB_SUCCESS}"
+        fi
+        log_daemon_msg "Restarting" "${NAME}"
+        do_restart
+        rc=$?
+        log_end_msg "${rc}"
+        exit "${rc}"
+        ;;
+    reload|force-reload)
+        log_daemon_msg "Reloading" "${NAME}"
+        do_restart
+        rc=$?
+        log_end_msg "${rc}"
+        exit "${rc}"
+        ;;
+    status)
+        do_status
+        rc=$?
+        case ${rc} in
+            "${LSB_STATUS_RUNNING}")
+                log_success_msg "${NAME} is running" ;;
+            "${LSB_STATUS_DEAD_PIDFILE}")
+                log_failure_msg "${NAME} is not running but ${PIDFILE} exists" ;;
+            "${LSB_STATUS_NOT_RUNNING}")
+                log_failure_msg "${NAME} is not running" ;;
+            "${LSB_STATUS_UNKNOWN}")
+                log_failure_msg "${NAME} is running but not responding" ;;
+            *)
+                log_failure_msg "${NAME} status unknown (rc ${rc})" ;;
+        esac
+        exit "${rc}"
+        ;;
+    validate)
+        validate
+        exit $?
+        ;;
+    *)
+        echo "Usage: ${SCRIPTNAME} {start|stop|restart|try-restart|reload|force-reload|status|validate}" >&2
+        exit "${LSB_ERR_UNIMPLEMENTED}"
+        ;;
+esac

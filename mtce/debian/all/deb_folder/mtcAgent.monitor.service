@@ -1,0 +1,8 @@
+[Unit]
+Description=StarlingX Maintenance Agent health check
+
+[Service]
+Type=oneshot
+ExecStart=/etc/init.d/mtcAgent status
+
+Restart=no

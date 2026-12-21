@@ -76,6 +76,7 @@ override_dh_auto_install:
 	install -m 755 -d $(INITDIR)
 	install -m 700 -p -D scripts/mtcClient $(INITDIR)/mtcClient
 	install -m 700 -p -D scripts/hbsClient $(INITDIR)/hbsClient
+	install -m 700 -p -D scripts/lsb/mtcAgent $(INITDIR)/mtcAgent
 	install -m 700 -p -D hwmon/scripts/lsb/hwmon $(INITDIR)/hwmon
 	install -m 700 -p -D fsmon/scripts/fsmon $(INITDIR)/fsmon
 	install -m 700 -p -D scripts/mtclog $(INITDIR)/mtclog
@@ -171,6 +172,8 @@ override_dh_installsystemd:
 	dh_installsystemd --name hwmon
 	dh_installsystemd --no-start --name hwmon.monitor
 	dh_installsystemd --name lmon
+	dh_installsystemd --name mtcAgent
+	dh_installsystemd --no-start --name mtcAgent.monitor
 	dh_installsystemd --name mtcalarm
 	dh_installsystemd --name mtcClient
 	dh_installsystemd --name mtclog
