@@ -552,6 +552,8 @@ system_type_enum daemon_system_type ( void )
                                 system_type = SYSTEM_TYPE__AIO__DUPLEX_DIRECT ;
                             else if ( mode.compare("simplex") == 0 )
                                 system_type = SYSTEM_TYPE__AIO__SIMPLEX ;
+                            else if ( mode.compare("multiplex") == 0 )
+                                system_type = SYSTEM_TYPE__AIO__MULTIPLEX ;
                             else
                             {
                                 elog ("%s All-In-One system type ; mode unknown\n", SYSTEM_TYPE_PREFIX );
@@ -592,6 +594,11 @@ system_type_enum daemon_system_type ( void )
         case SYSTEM_TYPE__AIO__DUPLEX:
         {
             ilog ("%s All-in-one Duplex\n", SYSTEM_TYPE_PREFIX );
+            break ;
+        }
+        case SYSTEM_TYPE__AIO__MULTIPLEX:
+        {
+            ilog ("%s All-in-one Multiplex\n", SYSTEM_TYPE_PREFIX );
             break ;
         }
         case SYSTEM_TYPE__AIO__SIMPLEX:

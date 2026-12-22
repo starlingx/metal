@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2016, 2025 Wind River Systems, Inc.
+ * Copyright (c) 2013-2016, 2025-2026 Wind River Systems, Inc.
  *
  * SPDX-License-Identifier: Apache-2.0
  *
@@ -527,14 +527,16 @@ int nodeLinkClass::enable_subf_handler ( struct nodeLinkClass::node * node_ptr )
         {
             mtcTimer_reset ( node_ptr->mtcTimer );
 
-            /* Override cmd of ENABLED if action is UNLOCK */
-            mtc_cmd_enum cmd = CONTROLLER_ENABLED ;
-            if ( node_ptr->adminAction == MTC_ADMIN_ACTION__UNLOCK )
+            if ( is_sm_pair_controller ( node_ptr ) )
             {
-                cmd = CONTROLLER_UNLOCKED ;
+                /* Override cmd of ENABLED if action is UNLOCK */
+                mtc_cmd_enum cmd = CONTROLLER_ENABLED ;
+                if ( node_ptr->adminAction == MTC_ADMIN_ACTION__UNLOCK )
+                {
+                    cmd = CONTROLLER_UNLOCKED ;
+                }
+                mtcSmgrApi_request ( node_ptr, cmd );
             }
-
-            mtcSmgrApi_request     ( node_ptr, cmd );
             mtcVimApi_state_change ( node_ptr, VIM_HOST_ENABLED );
 
             adminActionChange ( node_ptr, MTC_ADMIN_ACTION__NONE );

@@ -877,7 +877,7 @@ int nodeLinkClass::enable_handler ( struct nodeLinkClass::node * node_ptr )
 
             /* Never send a disable request to SM for this controller
              * or SM will shut us down. */
-            if ( is_controller ( node_ptr ) && NOT_THIS_HOST )
+            if ( is_sm_pair_controller ( node_ptr ) && NOT_THIS_HOST )
             {
                 mtcSmgrApi_request ( node_ptr, CONTROLLER_DISABLED );
             }
@@ -1678,7 +1678,7 @@ int nodeLinkClass::enable_handler ( struct nodeLinkClass::node * node_ptr )
                 enableStageChange ( node_ptr, MTC_ENABLE__FAILURE );
                 break ;
             }
-            if ( is_controller(node_ptr) )
+            if ( is_sm_pair_controller(node_ptr) )
             {
                 /* Defer telling SM the controller state if
                  * this is a AIO and this is the only controller */
@@ -2114,7 +2114,7 @@ int nodeLinkClass::recovery_handler ( struct nodeLinkClass::node * node_ptr )
                 /* Clear all degrade flags except for the HWMON one */
                 clear_host_degrade_causes ( node_ptr->degrade_mask );
 
-                if ( is_controller(node_ptr) )
+                if ( is_sm_pair_controller(node_ptr) )
                 {
                     mtcSmgrApi_request ( node_ptr, CONTROLLER_DISABLED ) ;
                 }
@@ -2830,7 +2830,7 @@ int nodeLinkClass::recovery_handler ( struct nodeLinkClass::node * node_ptr )
         }
         case MTC_RECOVERY__ENABLE:
         {
-            if ( is_controller(node_ptr) )
+            if ( is_sm_pair_controller(node_ptr) )
             {
                 if ( mtcSmgrApi_request ( node_ptr, CONTROLLER_ENABLED ) != PASS )
                 {
@@ -3052,7 +3052,7 @@ int nodeLinkClass::disable_handler  ( struct nodeLinkClass::node * node_ptr )
             if ( NOT_THIS_HOST )
             {
                 /* Disable path for Controllers */
-                if ( is_controller(node_ptr) )
+                if ( is_sm_pair_controller(node_ptr) )
                 {
                     mtcSmgrApi_request ( node_ptr, CONTROLLER_LOCKED );
                 }
@@ -7397,7 +7397,10 @@ int nodeLinkClass::add_handler ( struct nodeLinkClass::node * node_ptr )
 
             if ( is_controller(node_ptr) )
             {
-                this->controllers++ ;
+                /* mtcInfo_handler reaches the peer through this count, and
+                 * the only peer is the other Service Manager controller. */
+                if ( is_sm_pair_controller ( node_ptr ) == true )
+                    this->controllers++ ;
 
                 mtc_cmd_enum state = CONTROLLER_DISABLED ;
 
@@ -7424,8 +7427,12 @@ int nodeLinkClass::add_handler ( struct nodeLinkClass::node * node_ptr )
                         timer_set = true ;
                     }
                 }
-                else
+                else if ( is_sm_pair_controller ( node_ptr ) == true )
                 {
+                    /* Only the Service Manager pair has a mate. Every other
+                     * controller reaching here would otherwise overwrite it,
+                     * leaving a multiplex controller-2 recorded as the mate
+                     * and the real one unable to be provisioned again. */
                     nodeLinkClass::set_inactive_controller(node_ptr->hostname);
 
                     if ( !node_ptr->task.compare(MTC_TASK_SWACT_INPROGRESS) )
@@ -7460,8 +7467,9 @@ int nodeLinkClass::add_handler ( struct nodeLinkClass::node * node_ptr )
                               node_ptr->hostname.c_str(),
                               get_adminState_str (node_ptr->adminState).c_str());
                 }
-                else
+                else if ( is_sm_pair_controller ( node_ptr ) == true )
                 {
+                    /* SM manages the Service Manager pair only. */
                     mtcSmgrApi_request ( node_ptr, state );
                 }
             }
@@ -9834,7 +9842,8 @@ int nodeLinkClass::stress_handler ( struct nodeLinkClass::node * node_ptr )
     {
         case 0:
         {
-            if ( node_ptr->function == CONTROLLER_TYPE )
+            if (( node_ptr->function == CONTROLLER_TYPE ) &&
+                ( is_sm_pair_controller ( node_ptr ) ))
             {
                 if ( node_ptr->operState == MTC_OPER_STATE__DISABLED )
                     mtcSmgrApi_request ( node_ptr, CONTROLLER_DISABLED );
@@ -9856,7 +9865,8 @@ int nodeLinkClass::stress_handler ( struct nodeLinkClass::node * node_ptr )
         }
         case 2:
         {
-            if ( node_ptr->function == CONTROLLER_TYPE )
+            if (( node_ptr->function == CONTROLLER_TYPE ) &&
+                ( is_sm_pair_controller ( node_ptr ) ))
             {
                 if ( node_ptr->operState == MTC_OPER_STATE__DISABLED )
                     mtcSmgrApi_request ( node_ptr, CONTROLLER_LOCKED );

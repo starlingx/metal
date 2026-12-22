@@ -467,7 +467,14 @@ typedef enum
 #define CONTROLLER_1 ((const char *)"controller-1")
 #define CONTROLLER_2 ((const char *)"controller-2")
 #define CONTROLLER   ((const char *)"controller")
+
+/* The number of controllers running mtcAgent and hbsAgent. The Service
+ * Manager pair, and only that pair, regardless of how many controllers a
+ * multiplex system provisions. */
 #define CONTROLLERS (2)
+
+/** Check if a hostname is a reserved controller name, 'controller-<unit>' */
+bool is_reserved_controller_name ( string & hostname );
 
 #define STORAGE_0   ((const char *)"storage-0")
 #define STORAGE_1   ((const char *)"storage-1")

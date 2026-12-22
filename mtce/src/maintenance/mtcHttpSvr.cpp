@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013, 2016 Wind River Systems, Inc.
+ * Copyright (c) 2013, 2016, 2026 Wind River Systems, Inc.
 *
 * SPDX-License-Identifier: Apache-2.0
 *
@@ -226,8 +226,8 @@ void _create_error_response ( int rc , string & resp_buffer , node_inv_type & in
     }
 
     else if  (( rc == FAIL_RESERVED_NAME ) &&
-         ((( !inv.name.compare ("controller-0")) && ( inv.type.compare("controller"))) ||
-          (( !inv.name.compare ("controller-1")) && ( inv.type.compare("controller")))))
+              ( is_reserved_controller_name ( inv.name )) &&
+              ( inv.type.compare("controller")))
     {
         resp_buffer.append (",\"reason\" : \"Can only add reserved '");
         resp_buffer.append (inv.name.data());
